@@ -1,7 +1,7 @@
 const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_DATETIME =
-  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+  /^\d{4}-\d{2}-\d{2}[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?(?:Z|[+-]([01]\d|2[0-3]):?([0-5]\d))?$/;
 
 export function parseCalendarDate(value: string): Date | null {
   const match = ISO_DATE.exec(value);
@@ -52,11 +52,7 @@ export function shiftDateValue(value: unknown, days: number): string {
   if (typeof value !== "string")
     throw new Error("The date property must contain an ISO date or datetime");
   const date = parseCalendarDate(value.slice(0, 10));
-  if (
-    !date ||
-    (value.length !== 10 &&
-      (!ISO_DATETIME.test(value) || !Number.isFinite(Date.parse(value))))
-  ) {
+  if (!date || (value.length !== 10 && !ISO_DATETIME.test(value))) {
     throw new Error(
       "The date property must contain a valid ISO date or datetime",
     );
@@ -68,38 +64,62 @@ export function shiftDateValue(value: unknown, days: number): string {
   return shifted + value.slice(10);
 }
 
+export interface DateSnapshot {
+  start: unknown;
+  end: unknown;
+}
+
+function propertyKey(
+  frontmatter: Record<string, unknown>,
+  name: string,
+): string {
+  const keys = Object.keys(frontmatter).filter(
+    (key) => key.toLowerCase() === name.toLowerCase(),
+  );
+  if (keys.length > 1) throw new Error(`Multiple properties match "${name}"`);
+  return keys[0] ?? name;
+}
+
+export function snapshotDates(
+  frontmatter: Record<string, unknown>,
+  startKey: string,
+  endKey: string | null,
+): DateSnapshot {
+  const value = (name: string): unknown => {
+    const key = propertyKey(frontmatter, name);
+    return Object.prototype.hasOwnProperty.call(frontmatter, key)
+      ? frontmatter[key]
+      : undefined;
+  };
+  return { start: value(startKey), end: endKey ? value(endKey) : undefined };
+}
+
 export function rescheduleFrontmatter(
   frontmatter: Record<string, unknown>,
   startKey: string,
   endKey: string | null,
-  expectedStart: Date,
+  expected: DateSnapshot,
   days: number,
 ): void {
   if (days === 0) return;
-  const currentStart = frontmatter[startKey];
-  if (
-    typeof currentStart !== "string" ||
-    currentStart.slice(0, 10) !== formatCalendarDate(expectedStart)
-  ) {
-    throw new Error(
-      "The start date changed. Refresh the calendar and try again",
-    );
+  const current = snapshotDates(frontmatter, startKey, endKey);
+  if (current.start !== expected.start || current.end !== expected.end) {
+    throw new Error("The dates changed. Refresh the calendar and try again");
   }
-  const start = shiftDateValue(currentStart, days);
-  const currentEnd = endKey ? frontmatter[endKey] : undefined;
+  const start = shiftDateValue(current.start, days);
   const end =
-    currentEnd !== undefined && currentEnd !== null && currentEnd !== ""
-      ? shiftDateValue(currentEnd, days)
+    current.end !== undefined && current.end !== null && current.end !== ""
+      ? shiftDateValue(current.end, days)
       : undefined;
-  // Validate both properties before changing either one.
-  Object.defineProperty(frontmatter, startKey, {
+  // Validate both properties before changing either one. Preserve the YAML key casing.
+  Object.defineProperty(frontmatter, propertyKey(frontmatter, startKey), {
     value: start,
     enumerable: true,
     writable: true,
     configurable: true,
   });
   if (endKey && end !== undefined) {
-    Object.defineProperty(frontmatter, endKey, {
+    Object.defineProperty(frontmatter, propertyKey(frontmatter, endKey), {
       value: end,
       enumerable: true,
       writable: true,

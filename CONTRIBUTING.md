@@ -13,7 +13,9 @@ Use Node.js 22.13 or later and npm. Install the locked dependencies with `npm ci
 7. Drag date and datetime notes across days and month boundaries. Check that times and timezone suffixes remain unchanged.
 8. Disable **Allow dragging to reschedule** and check that notes cannot move.
 9. Reload and unload the plugin. Check that previews and views close without errors.
-10. Repeat the interaction checks in a popout window and on mobile when available.
+10. Move the calendar into a popout window. Check that dragging is disabled and that the main-window guidance appears.
+11. Move the calendar back to the main window. Check that dragging works again.
+12. Repeat the interaction checks on mobile when available.
 
 Use the test vault for edits. Do not test date writes against personal notes.
 

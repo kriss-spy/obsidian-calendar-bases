@@ -63,8 +63,8 @@ endDate: 2025-10-18
 Use Obsidian date or datetime properties, or formulas that return dates. For multi-day events, configure both properties. The end date is inclusive.
 
 The calendar displays whole-day entries. Dragging shifts the date while preserving the original time, precision, and timezone suffix.
-Writes require ISO date or datetime strings. Invalid or unsupported values leave both properties unchanged and show an error.
-File and formula date properties are read-only. Disable **Allow dragging to reschedule** in the view options to prevent accidental changes.
+Writes require ISO date or datetime strings with hours from 00 to 23. Property names are matched without case sensitivity; existing YAML key casing is preserved. Invalid or unsupported values leave both properties unchanged and show an error.
+File and formula date properties are read-only. Dragging is disabled in popout windows because FullCalendar tracks mouse events in the main window. Disable **Allow dragging to reschedule** in the view options to prevent accidental changes.
 
 Event titles and additional properties include `data-property` attributes for CSS snippets. The attribute contains the full Bases property ID, such as `note.status`.
 

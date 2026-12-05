@@ -11,6 +11,8 @@ import { Notice } from "obsidian";
 import type { BasesEntry, BasesPropertyId, HoverParent, Value } from "obsidian";
 import React, { useCallback, useEffect, useRef } from "react";
 import { calendarDayDelta, exclusiveEndDate } from "./dates";
+import type { DateSnapshot } from "./dates";
+import { canDragInDocument } from "./documents";
 import { useApp } from "./hooks";
 import { PropertyValue } from "./PropertyValue";
 import { HOVER_SOURCE } from "./types";
@@ -26,7 +28,11 @@ interface CalendarReactViewProps {
   properties: BasesPropertyId[];
   onEntryClick: (entry: BasesEntry, isModEvent: boolean) => void;
   onEntryContextMenu: (evt: MouseEvent, entry: BasesEntry) => void;
-  onEventDrop: (entry: BasesEntry, days: number) => Promise<void>;
+  onEventDrop: (
+    entry: BasesEntry,
+    days: number,
+    snapshot: DateSnapshot | undefined,
+  ) => Promise<void>;
   editable: boolean;
   ownerDocument: Document;
   calendarHandleRef: React.RefObject<CalendarHandle | null>;
@@ -47,6 +53,7 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
   const calendarRef = useRef<FullCalendar>(null);
   const hoverParentRef = useRef<HoverParent>({ hoverPopover: null });
   const pendingDrops = useRef(new Set<string>());
+  const dragSupported = canDragInDocument(ownerDocument);
 
   useEffect(() => {
     calendarHandleRef.current = {
@@ -65,7 +72,7 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
     start: item.startDate,
     end: exclusiveEndDate(item.startDate, item.endDate),
     allDay: true,
-    extendedProps: { entry: item.entry },
+    extendedProps: { entry: item.entry, dateSnapshot: item.dateSnapshot },
   }));
 
   const handleEventClick = useCallback(
@@ -106,7 +113,13 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
   const handleEventDrop = useCallback(
     async (info: EventDropArg) => {
       const entry = info.event.extendedProps.entry as BasesEntry;
-      if (!editable || pendingDrops.current.has(entry.file.path)) {
+      const path = entry.file.path;
+      const currentDocument = info.el?.ownerDocument ?? ownerDocument;
+      if (
+        !editable ||
+        !canDragInDocument(currentDocument) ||
+        pendingDrops.current.has(path)
+      ) {
         info.revert();
         return;
       }
@@ -117,8 +130,12 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
           info.revert();
           return;
         }
-        pendingDrops.current.add(entry.file.path);
-        await onEventDrop(entry, days);
+        pendingDrops.current.add(path);
+        await onEventDrop(
+          entry,
+          days,
+          info.event.extendedProps.dateSnapshot as DateSnapshot | undefined,
+        );
       } catch (error) {
         info.revert();
         new Notice(
@@ -127,10 +144,10 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
             : "Could not reschedule note",
         );
       } finally {
-        pendingDrops.current.delete(entry.file.path);
+        pendingDrops.current.delete(path);
       }
     },
-    [editable, onEventDrop],
+    [editable, onEventDrop, ownerDocument],
   );
 
   const renderEventContent = useCallback(
@@ -149,7 +166,6 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
           className="bases-calendar-event-content"
           onContextMenu={(evt) => {
             evt.preventDefault();
-            evt.stopPropagation();
             onEntryContextMenu(evt.nativeEvent, entry);
           }}
         >
@@ -185,25 +201,32 @@ export const CalendarReactView: React.FC<CalendarReactViewProps> = ({
   );
 
   return (
-    <FullCalendar
-      ref={calendarRef}
-      plugins={[dayGridPlugin, interactionPlugin]}
-      initialView="dayGridMonth"
-      firstDay={weekStartDay}
-      headerToolbar={{ left: "", center: "title", right: "prev,today,next" }}
-      buttonText={{ today: "Today" }}
-      navLinks={false}
-      events={events}
-      eventContent={renderEventContent}
-      eventClick={handleEventClick}
-      eventMouseEnter={handleEventMouseEnter}
-      eventDrop={(info) => void handleEventDrop(info)}
-      height="auto"
-      fixedWeekCount={true}
-      fixedMirrorParent={ownerDocument.body}
-      eventDurationEditable={false}
-      editable={editable}
-    />
+    <>
+      {editable && !dragSupported && (
+        <div role="status">
+          To reschedule notes, move this calendar to the main window.
+        </div>
+      )}
+      <FullCalendar
+        ref={calendarRef}
+        plugins={[dayGridPlugin, interactionPlugin]}
+        initialView="dayGridMonth"
+        firstDay={weekStartDay}
+        headerToolbar={{ left: "", center: "title", right: "prev,today,next" }}
+        buttonText={{ today: "Today" }}
+        navLinks={false}
+        events={events}
+        eventContent={renderEventContent}
+        eventClick={handleEventClick}
+        eventMouseEnter={handleEventMouseEnter}
+        eventDrop={(info) => void handleEventDrop(info)}
+        height="auto"
+        fixedWeekCount={true}
+        fixedMirrorParent={ownerDocument.body}
+        eventDurationEditable={false}
+        editable={editable && dragSupported}
+      />
+    </>
   );
 };
 

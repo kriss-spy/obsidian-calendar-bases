@@ -20,7 +20,7 @@ before(async () => {
         renderToStaticMarkup(React.createElement(AppContext.Provider, {value: {}},
           React.createElement(CalendarReactView, {
             entries: [], weekStartDay: 1, properties: [], editable: true,
-            ownerDocument: {body: {}}, calendarHandleRef: {current: null},
+            ownerDocument: {body: {}, defaultView: globalThis}, calendarHandleRef: {current: null},
             onEntryClick() {}, onEntryContextMenu() {},
             ...overrides,
           })));
@@ -67,19 +67,27 @@ before(async () => {
 });
 
 interface Drop {
+  el?: { ownerDocument: unknown };
   oldEvent: { start: Date | null };
   event: {
     start: Date | null;
-    extendedProps: { entry: { file: { path: string } } };
+    extendedProps: {
+      entry: { file: { path: string } };
+      dateSnapshot?: unknown;
+    };
   };
   revert(): void;
 }
 interface Options {
+  editable: boolean;
+  eventContent(info: unknown): { props: { onContextMenu(evt: unknown): void } };
   eventDrop(info: Drop): void;
 }
 let host: {
   setup(overrides: {
     editable?: boolean;
+    ownerDocument?: unknown;
+    onEntryContextMenu?: (...args: unknown[]) => void;
     onEventDrop: (...args: unknown[]) => Promise<void>;
   }): Options;
   notices: string[];
@@ -88,10 +96,14 @@ function drop(before: Date | null, after: Date | null) {
   let reverted = 0;
   return {
     info: {
+      el: undefined as { ownerDocument: unknown } | undefined,
       oldEvent: { start: before },
       event: {
         start: after,
-        extendedProps: { entry: { file: { path: "event.md" } } },
+        extendedProps: {
+          entry: { file: { path: "event.md" } },
+          dateSnapshot: { start: "2026-12-05", end: undefined },
+        },
       },
       revert() {
         reverted++;
@@ -150,6 +162,7 @@ test("real day moves write once with the calendar day offset", async () => {
   await setImmediate();
   assert.equal(writes.length, 1);
   assert.equal(writes[0][1], 2);
+  assert.equal(writes[0][2], gesture.info.event.extendedProps.dateSnapshot);
   assert.equal(gesture.reverts(), 0);
 });
 
@@ -186,4 +199,62 @@ test("a pending write prevents another drag of the same note", async () => {
   assert.equal(second.reverts(), 1);
   finish?.();
   await setImmediate();
+});
+
+test("popout views disable drag writes and the editable option", async () => {
+  let writes = 0;
+  const options = host.setup({
+    ownerDocument: { body: {}, defaultView: {} },
+    onEventDrop: async () => {
+      writes++;
+    },
+  });
+  assert.equal(options.editable, false);
+  const gesture = drop(new Date(2026, 11, 5), new Date(2026, 11, 6));
+  options.eventDrop(gesture.info);
+  await setImmediate();
+  assert.equal(writes, 0);
+  assert.equal(gesture.reverts(), 1);
+});
+
+test("context menus work before hover and allow the native event to bubble", () => {
+  let menus = 0,
+    stopped = 0,
+    prevented = 0;
+  const options = host.setup({
+    onEventDrop: async () => {},
+    onEntryContextMenu: () => {
+      menus++;
+    },
+  });
+  const gesture = drop(new Date(2026, 11, 5), new Date(2026, 11, 6));
+  const content = options.eventContent({ event: gesture.info.event });
+  content.props.onContextMenu({
+    nativeEvent: {},
+    preventDefault() {
+      prevented++;
+    },
+    stopPropagation() {
+      stopped++;
+    },
+  });
+  assert.equal(menus, 1);
+  assert.equal(prevented, 1);
+  assert.equal(stopped, 0);
+});
+
+test("a document change blocks writes before the next React render", async () => {
+  let writes = 0;
+  const options = host.setup({
+    onEventDrop: async () => {
+      writes++;
+    },
+  });
+  assert.equal(options.editable, true);
+  const gesture = drop(new Date(2026, 11, 5), new Date(2026, 11, 6));
+  gesture.info.el = { ownerDocument: { defaultView: {} } };
+  options.eventDrop(gesture.info);
+  await setImmediate();
+  assert.equal(writes, 0);
+  assert.equal(gesture.reverts(), 1);
 });

@@ -12,7 +12,13 @@ import React, { StrictMode } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { CalendarHandle, CalendarReactView } from "./CalendarReactView";
 import { AppContext } from "./context";
-import { parseCalendarDate, rescheduleFrontmatter } from "./dates";
+import {
+  parseCalendarDate,
+  rescheduleFrontmatter,
+  snapshotDates,
+} from "./dates";
+import type { DateSnapshot } from "./dates";
+import { canDragInDocument } from "./documents";
 import type { CalendarEntry } from "./types";
 
 export const CalendarViewType = "calendar";
@@ -29,6 +35,7 @@ export class CalendarView extends BasesView {
   private startDateProp: BasesPropertyId | null = null;
   private endDateProp: BasesPropertyId | null = null;
   private weekStartDay: number = 1;
+  private renderDocument: Document | null = null;
 
   constructor(controller: QueryController, scrollEl: HTMLElement) {
     super(controller);
@@ -53,6 +60,9 @@ export class CalendarView extends BasesView {
   }
 
   onResize(): void {
+    if (this.root && this.renderDocument !== this.containerEl.ownerDocument) {
+      this.renderReactCalendar();
+    }
     // Tell FullCalendar to recalculate dimensions (e.g. after tab switch)
     this.calendarHandleRef.current?.updateSize();
   }
@@ -108,6 +118,7 @@ export class CalendarView extends BasesView {
           entry,
           startDate,
           endDate,
+          dateSnapshot: this.captureDates(entry),
         });
       }
     }
@@ -116,6 +127,7 @@ export class CalendarView extends BasesView {
   }
 
   private renderReactCalendar(): void {
+    this.renderDocument = this.containerEl.ownerDocument;
     if (!this.root) {
       this.containerEl.empty();
       this.root = createRoot(this.containerEl);
@@ -139,7 +151,9 @@ export class CalendarView extends BasesView {
               evt.preventDefault();
               this.showEntryContextMenu(evt, entry);
             }}
-            onEventDrop={(entry, days) => this.updateEntryDates(entry, days)}
+            onEventDrop={(entry, days, snapshot) =>
+              this.updateEntryDates(entry, days, snapshot)
+            }
             editable={this.isEditable()}
             ownerDocument={this.containerEl.ownerDocument}
             calendarHandleRef={this.calendarHandleRef}
@@ -193,24 +207,43 @@ export class CalendarView extends BasesView {
   private async updateEntryDates(
     entry: BasesEntry,
     days: number,
+    expected: DateSnapshot | undefined,
   ): Promise<void> {
     if (days === 0) return;
-    if (!this.startDateProp || !this.isEditable()) {
+    if (
+      !this.startDateProp ||
+      !this.isEditable() ||
+      !canDragInDocument(this.containerEl.ownerDocument)
+    ) {
       throw new Error("Dragging is disabled for this view");
     }
     const start = parsePropertyId(this.startDateProp);
     const end = this.endDateProp ? parsePropertyId(this.endDateProp) : null;
-    const expectedStart = this.extractDate(entry, this.startDateProp);
-    if (!expectedStart) throw new Error("The note has no valid start date");
+    if (!expected)
+      throw new Error("Refresh the calendar before rescheduling this note");
     await this.app.fileManager.processFrontMatter(entry.file, (frontmatter) => {
       rescheduleFrontmatter(
         frontmatter,
         start.name,
         end?.name ?? null,
-        expectedStart,
+        expected,
         days,
       );
     });
+  }
+
+  private captureDates(entry: BasesEntry): DateSnapshot | undefined {
+    if (!this.startDateProp) return undefined;
+    try {
+      return snapshotDates(
+        this.app.metadataCache.getFileCache(entry.file)?.frontmatter ?? {},
+        parsePropertyId(this.startDateProp).name,
+        this.endDateProp ? parsePropertyId(this.endDateProp).name : null,
+      );
+    } catch {
+      // Ambiguous case variants stay visible but cannot be safely rescheduled.
+      return undefined;
+    }
   }
 
   static getViewOptions(): BasesAllOptions[] {
