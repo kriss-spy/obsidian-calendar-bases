@@ -1,6 +1,6 @@
 ## Calendar Bases
 
-<a href='https://ko-fi.com/W7W71T4JPP' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi5.png?v=6' border='0' alt='Buy Me a Coffee at ko-fi.com' /></a>
+This is a maintenance fork of [edrickleong/obsidian-calendar-bases](https://github.com/edrickleong/obsidian-calendar-bases). See [changes](CHANGELOG.md) and [contribution instructions](CONTRIBUTING.md).
 
 ![](./screenshot.png)
 
@@ -20,15 +20,29 @@ This plugin requires Obsidian v1.10.0 or later to work.
 
 ### Install via Community Plugins
 
-Calendar Bases is available under Community Plugins. It can be found [here](obsidian://show-plugin?id=calendar-bases).
+The [Community Plugins listing](obsidian://show-plugin?id=calendar-bases) installs the upstream release. Use a published release from this fork with BRAT, or build it locally.
 
 ### Install via BRAT
 
 1. Install the [BRAT plugin](obsidian://show-plugin?id=obsidian42-brat) under Community Plugins.
 2. Open BRAT settings and click "Add beta plugin".
-3. Enter the URL of this repository: `https://github.com/edrickleong/obsidian-calendar-bases`.
+3. Enter the URL of this repository: `https://github.com/kriss-spy/obsidian-calendar-bases`.
 4. Under "Select a version", choose the Latest version.
 5. Click "Add plugin".
+
+BRAT requires a published release with `main.js`, `manifest.json`, and `styles.css`. A source checkout or draft release is insufficient.
+This fork keeps the `calendar-bases` plugin ID. Install it in place of upstream; both versions share that ID.
+
+### Build locally
+
+Use Node.js 22.13 or later and npm:
+
+```sh
+npm ci
+npm run check
+```
+
+Copy `main.js`, `manifest.json`, and `styles.css` into `<Vault>/.obsidian/plugins/calendar-bases/`, then reload the plugin.
 
 
 ## Documentation
@@ -46,7 +60,19 @@ startDate: 2025-10-15T10:00:00
 endDate: 2025-10-18
 ```
 
-Any JavaScript-parseable date format is supported. For multi-day events, configure both a start date and an optional end date property.
+Use Obsidian date or datetime properties, or formulas that return dates. For multi-day events, configure both properties. The end date is inclusive.
+
+The calendar displays whole-day entries. Dragging shifts the date while preserving the original time, precision, and timezone suffix.
+Writes require ISO date or datetime strings with hours from 00 to 23. Property names are matched without case sensitivity; existing YAML key casing is preserved. Invalid or unsupported values leave both properties unchanged and show an error.
+File and formula date properties are read-only. Dragging is disabled in popout windows because FullCalendar tracks mouse events in the main window. Disable **Allow dragging to reschedule** in the view options to prevent accidental changes.
+
+Event titles and additional properties include `data-property` attributes for CSS snippets. The attribute contains the full Bases property ID, such as `note.status`.
+
+## Privacy
+
+The plugin works locally. It does not send notes, dates, or filenames to external services and has no telemetry.
+It does not intentionally make network requests. Bundled libraries contain external documentation URLs and generic networking code.
+Obsidian may render external content referenced by your note properties.
 
 ## Credits
 

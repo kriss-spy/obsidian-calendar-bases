@@ -1,15 +1,13 @@
 import { Plugin } from "obsidian";
 import { CalendarView, CalendarViewType } from "./calendar-view";
+import { HOVER_SOURCE } from "./types";
 
 export default class ObsidianCalendarPlugin extends Plugin {
   onload() {
-    // Register "bases" as a hover source that doesn't require CMD/CTRL
-    // so Page Preview shows on regular hover over calendar events
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (this.app.workspace as any).hoverLinkSources["bases"] = {
+    this.registerHoverLinkSource(HOVER_SOURCE, {
       display: "Calendar Bases",
       defaultMod: false,
-    };
+    });
 
     this.registerBasesView(CalendarViewType, {
       name: "Calendar",
@@ -18,10 +16,5 @@ export default class ObsidianCalendarPlugin extends Plugin {
         new CalendarView(controller, containerEl),
       options: () => CalendarView.getViewOptions(),
     });
-  }
-
-  onunload() {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    delete (this.app.workspace as any).hoverLinkSources["bases"];
   }
 }

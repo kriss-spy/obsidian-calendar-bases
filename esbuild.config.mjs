@@ -1,6 +1,6 @@
 import esbuild from "esbuild";
 import process from "process";
-import builtins from "builtin-modules";
+import { builtinModules } from "node:module";
 import { copyFileSync, existsSync, watch } from "fs";
 import { join } from "path";
 
@@ -19,8 +19,8 @@ const testVaultPluginDir = join("test-vault", ".obsidian", "plugins", "calendar-
 const copyToTestVault = {
 	name: "copy-to-test-vault",
 	setup(build) {
-		build.onEnd(() => {
-			if (prod || !existsSync(testVaultPluginDir)) return;
+		build.onEnd((result) => {
+			if (result.errors.length || prod || !existsSync(testVaultPluginDir)) return;
 			const filesToCopy = ["main.js", "manifest.json", "styles.css"];
 			for (const file of filesToCopy) {
 				if (existsSync(file)) {
@@ -52,7 +52,8 @@ const context = await esbuild.context({
 		"@lezer/common",
 		"@lezer/highlight",
 		"@lezer/lr",
-		...builtins],
+		...builtinModules,
+		...builtinModules.map((name) => `node:${name}`)],
 	format: "cjs",
 	target: "es2018",
 	logLevel: "info",
@@ -60,6 +61,7 @@ const context = await esbuild.context({
 	treeShaking: true,
 	outfile: "main.js",
 	minify: prod,
+	define: { "process.env.NODE_ENV": JSON.stringify(prod ? "production" : "development") },
 	plugins: prod ? [] : [copyToTestVault],
 });
 
