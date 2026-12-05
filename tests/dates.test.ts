@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  calendarDayDelta,
+  exclusiveEndDate,
+  formatCalendarDate,
+  parseCalendarDate,
+  rescheduleFrontmatter,
+  shiftDateValue,
+} from "../src/dates";
+
+const day = (value: string): Date => {
+  const date = parseCalendarDate(value);
+  assert.ok(date);
+  return date;
+};
+
+test("date-only values stay on their local calendar day", () => {
+  assert.equal(formatCalendarDate(day("2026-12-05")), "2026-12-05");
+  assert.equal(day("2026-12-05").getHours(), 0);
+});
+
+test("invalid and overflowing dates are rejected", () => {
+  for (const value of [
+    "2026-02-29",
+    "2026-13-01",
+    "2026-04-31",
+    "invalid",
+    "2026-1-1",
+  ]) {
+    assert.equal(parseCalendarDate(value), null);
+  }
+  assert.throws(() => formatCalendarDate(new Date(NaN)));
+});
+
+test("leap dates and years below 100 remain valid", () => {
+  assert.equal(formatCalendarDate(day("2024-02-29")), "2024-02-29");
+  assert.equal(formatCalendarDate(day("0099-01-01")), "0099-01-01");
+});
+
+test("inclusive ends become exclusive without mutating the source date", () => {
+  const end = day("2026-12-07");
+  assert.equal(
+    formatCalendarDate(exclusiveEndDate(day("2026-12-05"), end)!),
+    "2026-12-08",
+  );
+  assert.equal(formatCalendarDate(end), "2026-12-07");
+  assert.equal(
+    formatCalendarDate(exclusiveEndDate(day("2026-12-05"), day("2026-12-05"))!),
+    "2026-12-06",
+  );
+  assert.equal(
+    exclusiveEndDate(day("2026-12-05"), day("2026-12-04")),
+    undefined,
+  );
+});
+
+test("zero-distance drops produce zero calendar days", () => {
+  assert.equal(calendarDayDelta(day("2026-12-05"), day("2026-12-05")), 0);
+});
+
+test("invalid drop dates cannot reach the writer", () => {
+  assert.throws(() => calendarDayDelta(null, day("2026-12-05")));
+  assert.throws(() => calendarDayDelta(day("2026-12-05"), new Date(NaN)));
+});
+
+test("calendar offsets handle both daylight-saving transitions", () => {
+  assert.equal(calendarDayDelta(day("2026-03-07"), day("2026-03-09")), 2);
+  assert.equal(calendarDayDelta(day("2026-10-31"), day("2026-11-02")), 2);
+  assert.equal(shiftDateValue("2026-03-07T10:30:00", 2), "2026-03-09T10:30:00");
+});
+
+test("rescheduling preserves exact times, precision, and timezone text", () => {
+  for (const suffix of [
+    "",
+    "T10:30",
+    "T10:30:42",
+    "T10:30:42.123Z",
+    "T23:59:59+08:00",
+    "T10:30:00-0500",
+    " 10:30:00",
+  ]) {
+    assert.equal(
+      shiftDateValue(`2026-12-31${suffix}`, 1),
+      `2027-01-01${suffix}`,
+    );
+  }
+});
+
+test("rescheduling supports backward and leap-year moves", () => {
+  assert.equal(shiftDateValue("2024-03-01", -1), "2024-02-29");
+});
+
+test("invalid source values and offsets cannot corrupt frontmatter", () => {
+  for (const value of [
+    undefined,
+    null,
+    42,
+    "NaN-NaN-NaN",
+    "2026-02-30T10:00",
+    "2026-12-05T99:99",
+    "December 5, 2026",
+  ]) {
+    assert.throws(() => shiftDateValue(value, 1));
+  }
+  assert.throws(() => shiftDateValue("2026-12-05", NaN));
+  assert.throws(() => shiftDateValue("2026-12-05", 0.5));
+});
+
+test("a zero-distance drop leaves datetime properties untouched", () => {
+  const data = { start: "2026-12-05T10:30:42.123+08:00" };
+  rescheduleFrontmatter(data, "start", null, day("2026-12-05"), 0);
+  assert.deepEqual(data, { start: "2026-12-05T10:30:42.123+08:00" });
+});
+
+test("moving a range preserves both times and unrelated fields", () => {
+  const data = {
+    start: "2026-12-05T10:00",
+    end: "2026-12-07T18:00",
+    title: "Meeting",
+  };
+  rescheduleFrontmatter(data, "start", "end", day("2026-12-05"), 2);
+  assert.deepEqual(data, {
+    start: "2026-12-07T10:00",
+    end: "2026-12-09T18:00",
+    title: "Meeting",
+  });
+});
+
+test("invalid ends prevent partial writes", () => {
+  const data = { start: "2026-12-05", end: "invalid" };
+  assert.throws(() =>
+    rescheduleFrontmatter(data, "start", "end", day("2026-12-05"), 1),
+  );
+  assert.deepEqual(data, { start: "2026-12-05", end: "invalid" });
+});
+
+test("missing ends stay missing and matching start/end keys shift once", () => {
+  const data: Record<string, unknown> = { start: "2026-12-05" };
+  rescheduleFrontmatter(data, "start", "end", day("2026-12-05"), 1);
+  assert.deepEqual(data, { start: "2026-12-06" });
+  rescheduleFrontmatter(data, "start", "start", day("2026-12-06"), 1);
+  assert.deepEqual(data, { start: "2026-12-07" });
+});
+
+test("stale calendar entries cannot overwrite a newer date", () => {
+  const data = { start: "2026-12-06" };
+  assert.throws(() =>
+    rescheduleFrontmatter(data, "start", null, day("2026-12-05"), 2),
+  );
+  assert.equal(data.start, "2026-12-06");
+});
+
+test("property names cannot change the frontmatter prototype", () => {
+  const data = JSON.parse('{"__proto__":"2026-12-05"}') as Record<
+    string,
+    unknown
+  >;
+  rescheduleFrontmatter(data, "__proto__", null, day("2026-12-05"), 1);
+  assert.equal(data.__proto__, "2026-12-06");
+  assert.equal(Object.getPrototypeOf(data), Object.prototype);
+});
